@@ -9,6 +9,11 @@ on:
     - cron: "0 21 * * *"
     - cron: "0 23 * * *"
   workflow_dispatch:
+    inputs:
+      forzar:
+        description: Hacer el commit aunque ya haya contribuciones hoy
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: racha
@@ -35,7 +40,7 @@ jobs:
           echo "viejo=$viejo" >> "$GITHUB_OUTPUT"
           echo "Contribuciones hoy ($dia): $n · repo sin moverse 30 días: $viejo"
       - name: Commit de respaldo
-        if: steps.hoy.outputs.n == '0' || steps.hoy.outputs.viejo == '1'
+        if: steps.hoy.outputs.n == '0' || steps.hoy.outputs.viejo == '1' || inputs.forzar
         run: |
           set -euo pipefail
           dia=${{ steps.hoy.outputs.dia }}
