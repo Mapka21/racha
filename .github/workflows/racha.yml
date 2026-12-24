@@ -1,0 +1,50 @@
+# Mantiene la racha de GitHub de Mapka21 sin esfuerzo.
+# Corre a las 15:00 y 17:00 de Monterrey (21:00 y 23:00 UTC): a esa hora la fecha es la misma en UTC y en MTY,
+# así que el commit cae en el día correcto sin importar cómo cuente GitHub el calendario.
+# Si ese día ya hubo contribuciones reales (desde las 00:00 de MTY), no hace nada.
+# También hace un commit si este repo lleva 30 días sin moverse: GitHub apaga los cron sin actividad a los 60.
+name: racha
+on:
+  schedule:
+    - cron: "0 21 * * *"
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: racha
+jobs:
+  racha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Contar contribuciones de hoy
+        id: hoy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          dia=$(TZ=America/Monterrey date +%F)
+          desde=$(TZ=America/Monterrey date -d "$dia 00:00" -u +%FT%TZ)
+          ahora=$(date -u +%FT%TZ)
+          n=$(gh api graphql -f query='query($u:String!,$a:DateTime!,$b:DateTime!){user(login:$u){contributionsCollection(from:$a,to:$b){contributionCalendar{totalContributions}}}}' \
+                -f u=Mapka21 -f a="$desde" -f b="$ahora" --jq .data.user.contributionsCollection.contributionCalendar.totalContributions)
+          ultimo=$(git log -1 --format=%ct)
+          viejo=$(( ( $(date +%s) - ultimo ) > 30*86400 ))
+          echo "dia=$dia" >> "$GITHUB_OUTPUT"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "viejo=$viejo" >> "$GITHUB_OUTPUT"
+          echo "Contribuciones hoy ($dia): $n · repo sin moverse 30 días: $viejo"
+      - name: Commit de respaldo
+        if: steps.hoy.outputs.n == '0' || steps.hoy.outputs.viejo == '1'
+        run: |
+          set -euo pipefail
+          dia=${{ steps.hoy.outputs.dia }}
+          grep -q "^- $dia" dias.md 2>/dev/null && { echo "ya estaba"; exit 0; }
+          echo "- $dia" >> dias.md
+          total=$(grep -c '^- ' dias.md)
+          sed -i "s/^Días cubiertos: .*/Días cubiertos: $total/" README.md
+          git config user.name "Mapka21"
+          git config user.email "196133059+Mapka21@users.noreply.github.com"
+          git add dias.md README.md
+          git commit -m "racha: $dia"
+          git push
